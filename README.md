@@ -58,6 +58,12 @@ claude plugin marketplace update pi-tools
 claude plugin update pi-baseline@pi-tools
 ```
 
+That updates the plugin, not what is installed on the Pi. The installer records the plugin's version
+in `/etc/pi-baseline/version`, and when a session starts on a Pi whose recorded version is missing or
+differs from the plugin's, Claude offers to rerun the installer; accept it. Rerun the plugin's own
+copy, not one in a clone: the file takes its version from beside whichever copy ran. The notice
+compares versions and nothing else, so a change shipped without a `version` bump goes unnoticed.
+
 ## Reading the logs
 
 ```

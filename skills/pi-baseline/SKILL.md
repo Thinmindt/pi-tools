@@ -70,6 +70,12 @@ that pi-health shows a `boot:` line followed by one sample line, that pi-button 
 `watching /dev/input/…`, and that pi-wake shows `arming the RTC wake alarm`. On a model without the
 power button pi-button is `inactive (dead)` instead, and on one without an RTC so is pi-wake.
 
+Once those are running it records the plugin's version in `/etc/pi-baseline/version` (0644), read
+from the `plugin.json` beside the copy of the installer that ran. At each session start the plugin
+compares that file with its own `version` and, if they differ, the session-start notice offers to
+rerun the installer. Rerun the copy under the plugin root: a clone's installer records the clone's
+version, and the notice stays. This works only if `version` is bumped with every change to the kit.
+
 ## Reading the logs
 
 - `journalctl -t pi-health -p warning`: problems only
