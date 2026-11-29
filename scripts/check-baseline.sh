@@ -10,7 +10,8 @@ version_notice() {
     local recorded plugin
     recorded=$(cat "$1")
     plugin=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' "$2")
-    [ "$recorded" = "$plugin" ] ||
+    # A plugin version that cannot be read says nothing about the install: no notice a rerun can't clear.
+    [ -z "$plugin" ] || [ "$recorded" = "$plugin" ] ||
         echo "The pi-baseline installed on this Raspberry Pi records version ${recorded:-none}, but the plugin is version $plugin; offer to rerun the installer from the pi-baseline skill."
 }
 

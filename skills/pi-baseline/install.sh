@@ -1,7 +1,8 @@
 #!/bin/bash
 # Installs the Raspberry Pi baseline: a persistent journal, the pi-health and pi-button loggers, the
-# pi-wake alarm and, given a URL, the pi-heartbeat ping. Records the plugin's version last, so the
-# SessionStart hook can tell when the installed baseline is older than the plugin. Safe to re-run.
+# pi-wake alarm and, given a URL, the pi-heartbeat ping. Records the plugin's version once those are in
+# place, so the SessionStart hook can tell when the installed baseline is older than the plugin. Safe
+# to re-run.
 #
 #   sudo bash install.sh [--heartbeat-url URL]
 #
@@ -47,14 +48,14 @@ fi
 systemctl daemon-reload
 systemctl enable pi-health.service pi-button.service pi-wake.service
 systemctl restart pi-health.service pi-button.service pi-wake.service
+# Recorded once the five pieces the hook checks are in place, before the heartbeat's ping can fail.
+(umask 022; python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
+    ../../.claude-plugin/plugin.json >"$root/etc/pi-baseline/version")
 if [ -e "$root/etc/pi-baseline/heartbeat.env" ]; then
     systemctl enable --now pi-heartbeat.timer
     systemctl start pi-heartbeat.service
 else
     echo "no heartbeat configured; re-run with --heartbeat-url URL to enable it"
 fi
-
-(umask 022; python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
-    ../../.claude-plugin/plugin.json >"$root/etc/pi-baseline/version")
 
 systemctl --no-pager --lines=3 status pi-health.service pi-button.service pi-wake.service pi-heartbeat.timer || true
