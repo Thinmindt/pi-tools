@@ -14,4 +14,5 @@ files '*.sh' | xargs -0 "${shellcheck[@]}"
 "${ruff[@]}" check .
 "${ruff[@]}" format --check .
 files | xargs -0 "${codespell[@]}"
+bash tests/version.sh
 echo "all checks passed"
