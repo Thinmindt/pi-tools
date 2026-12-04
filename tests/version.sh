@@ -28,6 +28,15 @@ mkdir -p "$root/usr/local/bin" "$root/etc/systemd/system"
 install_sh
 recorded "without --heartbeat-url"
 
+# A rerun with --plug-host keeps the plug's address under the same root, and a plug that cannot be set
+# up (here, nothing listens at PLUG_HOST) leaves the version recorded and the installer exiting 0.
+rm "$root/etc/pi-baseline/version"
+PLUG_HOST=127.0.0.1:9 install_sh --plug-host 192.0.2.10 || fail "with --plug-host: the installer failed"
+[ "$(cat "$root/etc/pi-baseline/plug.env")" = "PLUG_HOST=192.0.2.10" ] || fail "with --plug-host: no plug.env"
+[ -x "$root/usr/local/bin/pi-plug" ] || fail "with --plug-host: pi-plug not installed under the root"
+recorded "with --plug-host"
+rm "$root/etc/pi-baseline/plug.env"
+
 # A rerun on a Pi from before the version file, with a heartbeat whose ping fails: the installer still
 # exits non-zero over the ping, as it always has, but the version is recorded before that.
 rm "$root/etc/pi-baseline/version"

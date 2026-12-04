@@ -1,6 +1,6 @@
 ---
 name: pi-baseline
-description: Baseline for every Raspberry Pi. Makes the systemd journal persistent and installs pi-health, which logs the 5 V supply, PMIC rails, SoC temperature and throttle flags every minute; pi-button, which logs power button presses; pi-wake, which keeps an RTC alarm armed so a Pi 5 powers itself back on after an unexpected power-off; and pi-heartbeat, which pings a dead man's switch so someone is told when the Pi goes quiet. Use when setting up a Raspberry Pi, starting a project that runs on one, or investigating why a Pi shut down or rebooted unexpectedly.
+description: Baseline for every Raspberry Pi. Makes the systemd journal persistent and installs pi-health, which logs the 5 V supply, PMIC rails, SoC temperature and throttle flags every minute; pi-button, which logs power button presses; pi-wake, which keeps an RTC alarm armed so a Pi 5 powers itself back on after an unexpected power-off; pi-heartbeat, which pings a dead man's switch so someone is told when the Pi goes quiet; and pi-plug, which reads a Shelly smart plug powering the Pi, including what the plug recorded while the Pi was off. Use when setting up a Raspberry Pi, starting a project that runs on one, or investigating why a Pi shut down or rebooted unexpectedly.
 ---
 
 # Raspberry Pi baseline
@@ -9,7 +9,7 @@ Apply this to every Pi. Raspberry Pi OS keeps the journal in RAM by default, so 
 leaves no logs. A Pi 5 can switch itself off (solid red LED) because of a voltage fault or heat, and
 without these logs there is nothing to show which one happened.
 
-It installs five things:
+It installs six things:
 
 1. **A persistent journal that syncs every 30 s.** `Storage=persistent` goes in
    `/etc/systemd/journald.conf.d/80-raspi-config-journal-storage.conf`, the file that raspi-config's
@@ -45,6 +45,20 @@ It installs five things:
    switch such as Healthchecks.io and the service alerts you when the pings stop. The URL is a
    secret: it lives in `/etc/pi-baseline/heartbeat.env` (root-only), never in this repository. The
    timer is enabled only when that file exists.
+6. **pi-plug.** For a Pi powered through a Shelly Gen2 or later smart plug. The Pi cannot log
+   while it is off, so the plug does it:
+   - `--setup` installs a script named `pi-power` on the plug, started on the plug's boot. It
+     samples the plug once a second and records events in the plug's key-value store (the last
+     32): the Pi's load falling below or rising above 2.5 W (`ON_WATTS` in `pi-plug.js`), mains
+     voltage sagging 10 % below its 10-minute average, the relay switching, and the script
+     starting. It also serves the last minute's average, minimum and maximum power and voltage.
+   - `--setup` also sets the plug to switch on when its own power returns. A plug that stays off
+     after a mains cut would keep the Pi off, where pi-wake cannot reach it.
+   - `/usr/local/bin/pi-plug` runs as `pi-plug.service`. It logs the events it has not logged
+     before, and one reading a minute: `7.1W (5.9-9.2) 121.7V (121.5-121.9) 60.1Hz relay=on`.
+     After a power-off, the new boot's first lines are the events from while the Pi was off.
+   - The plug's address lives in `/etc/pi-baseline/plug.env`. The service is enabled only when
+     that file exists.
 
 pi-health adds the trend. Undervoltage events themselves are already covered, because the kernel's
 `rpi_volt` driver logs "Undervoltage detected!" at critical priority as soon as the firmware reports
@@ -61,6 +75,11 @@ password, the user has to run it themselves, either with the `!` prefix or in a 
 To enable the heartbeat, pass the ping URL once; it is kept in `/etc/pi-baseline/heartbeat.env`:
 
     sudo bash <skill directory>/install.sh --heartbeat-url https://hc-ping.com/...
+
+To log a Shelly plug, pass its address once; it is kept in `/etc/pi-baseline/plug.env`. Give the
+plug a fixed address (a DHCP reservation) first:
+
+    sudo bash <skill directory>/install.sh --plug-host 192.0.2.10
 
 On Healthchecks.io set the check's period to 1 minute and its grace time to a few minutes; the alert
 arrives when period plus grace have passed with no ping.
@@ -85,6 +104,8 @@ version, and the notice stays. This works only if `version` is bumped with every
 - `cat /var/lib/pi-baseline/button.log`: every press and release, fsynced as it happened
 - `journalctl -t pi-wake`: whether each boot followed a clean shutdown, and what powered the Pi on
 - `journalctl -t pi-heartbeat`: failed pings (a successful one logs nothing)
+- `journalctl -t pi-plug -p notice`: the plug's events and any trouble reaching it
+- `pi-plug --once`: the plug's current reading and every event it has on record
 - `journalctl -b -1 -e`: the end of the previous boot, after a crash
 - `pi-health --once`: the current reading, printed to the terminal
 - `pi-wake --status`: when the wake alarm is set for
@@ -102,6 +123,12 @@ If the Pi was found off with a solid red LED, or came back on by itself, read:
     down. systemd-logind logs "Power key pressed short" as well.
   - Nothing near the end: the button was not involved. Check the `boot:` line of the next boot and
     the last pi-health samples, then suspect the power chip or the board.
+- `journalctl -b -t pi-plug`, its first lines, if a plug is configured:
+  - `Pi load fell from 7.0 W to 1.3 W`: the supply kept going and the Pi stopped drawing. A
+    watt or so is a Pi 5 in the power chip's standby; nearly 0 W is a dead supply or cable.
+  - `plug powered up`: the plug lost power too, so the mains was cut.
+  - `mains sagged` just before: a brownout at the wall.
+  - `plug relay switched off`: someone switched the plug, and the source says how.
 - `journalctl -b -t pi-health | head -1`, the `boot:` line: `power_reset` non-zero means the power
   chip recorded a voltage fault; `rsts` says power-on or warm reboot. A warm reboot exactly 60 s after
   the journal's last line is the hardware watchdog (`RuntimeWatchdogSec=1min`) resetting a hung PID 1.

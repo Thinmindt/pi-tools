@@ -1,10 +1,10 @@
 #!/bin/bash
 # Installs the Raspberry Pi baseline: a persistent journal, the pi-health and pi-button loggers, the
-# pi-wake alarm and, given a URL, the pi-heartbeat ping. Records the plugin's version once those are in
-# place, so the SessionStart hook can tell when the installed baseline is older than the plugin. Safe
-# to re-run.
+# pi-wake alarm, given a URL the pi-heartbeat ping, and given a Shelly plug's address the pi-plug
+# logger. Records the plugin's version once the pieces the SessionStart hook checks are in place, so
+# the hook can tell when the installed baseline is older than the plugin. Safe to re-run.
 #
-#   sudo bash install.sh [--heartbeat-url URL]
+#   sudo bash install.sh [--heartbeat-url URL] [--plug-host HOST]
 #
 # PI_BASELINE_ROOT puts every file under another root; the tests use it.
 set -euo pipefail
@@ -17,9 +17,11 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 heartbeat_url=""
+plug_host=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --heartbeat-url) heartbeat_url=$2; shift 2 ;;
+        --plug-host) plug_host=$2; shift 2 ;;
         *) echo "unknown argument: $1" >&2; exit 1 ;;
     esac
 done
@@ -38,11 +40,17 @@ install -m 0755 pi-wake.sh "$root/usr/local/bin/pi-wake"
 install -m 0644 pi-wake.service "$root/etc/systemd/system/pi-wake.service"
 install -m 0644 pi-heartbeat.service "$root/etc/systemd/system/pi-heartbeat.service"
 install -m 0644 pi-heartbeat.timer "$root/etc/systemd/system/pi-heartbeat.timer"
+install -m 0755 pi-plug.py "$root/usr/local/bin/pi-plug"
+install -D -m 0644 pi-plug.js "$root/usr/local/share/pi-baseline/pi-plug.js"
+install -m 0644 pi-plug.service "$root/etc/systemd/system/pi-plug.service"
 
 # 0755: the hook runs as the user and reads the version file here; heartbeat.env stays root-only.
 install -d -m 0755 "$root/etc/pi-baseline"
 if [ -n "$heartbeat_url" ]; then
     (umask 077; printf 'HEARTBEAT_URL=%s\n' "$heartbeat_url" >"$root/etc/pi-baseline/heartbeat.env")
+fi
+if [ -n "$plug_host" ]; then
+    printf 'PLUG_HOST=%s\n' "$plug_host" >"$root/etc/pi-baseline/plug.env"
 fi
 
 systemctl daemon-reload
@@ -57,5 +65,13 @@ if [ -e "$root/etc/pi-baseline/heartbeat.env" ]; then
 else
     echo "no heartbeat configured; re-run with --heartbeat-url URL to enable it"
 fi
+if [ -e "$root/etc/pi-baseline/plug.env" ]; then
+    "$root/usr/local/bin/pi-plug" --setup || echo "could not set up the plug; fix that and run: pi-plug --setup"
+    systemctl enable pi-plug.service
+    systemctl restart pi-plug.service
+else
+    echo "no plug configured; re-run with --plug-host HOST to log a Shelly plug powering this Pi"
+fi
 
-systemctl --no-pager --lines=3 status pi-health.service pi-button.service pi-wake.service pi-heartbeat.timer || true
+systemctl --no-pager --lines=3 status pi-health.service pi-button.service pi-wake.service pi-heartbeat.timer \
+    pi-plug.service || true
