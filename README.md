@@ -17,6 +17,9 @@ gives every Raspberry Pi the same baseline:
   disarms it.
 - **pi-heartbeat.** Pings a dead man's switch (Healthchecks.io or similar) once a minute, so you are
   told when the Pi goes quiet. Enabled only when given a URL.
+- **pi-plug.** For a Pi powered through a Shelly smart plug: a script on the plug records the
+  Pi's power falling or returning, mains sags and the relay switching, and the Pi logs those events
+  after it comes back, with one reading a minute. Enabled only when given the plug's address.
 
 When Claude Code starts on a Pi that doesn't have the baseline, the plugin asks Claude to offer to
 install it.
@@ -39,7 +42,7 @@ To install without Claude Code:
 
 ```
 git clone https://github.com/Thinmindt/pi-tools
-sudo bash pi-tools/skills/pi-baseline/install.sh [--heartbeat-url https://hc-ping.com/...]
+sudo bash pi-tools/skills/pi-baseline/install.sh [--heartbeat-url https://hc-ping.com/...] [--plug-host ADDRESS]
 ```
 
 ## Checks
@@ -74,9 +77,11 @@ journalctl -t pi-health --since today   # the trend
 journalctl -t pi-button                 # power button presses; at each start, the last on record
 cat /var/lib/pi-baseline/button.log     # every press and release, fsynced as it happened
 journalctl -t pi-wake                   # did the last boot follow a clean shutdown; what powered it on
+journalctl -t pi-plug -p notice         # what the smart plug saw, including while the Pi was off
 journalctl -b -1 -e                     # end of the previous boot, after a crash
 pi-health --once                        # current reading
 pi-wake --status                        # when the wake alarm is set for
+pi-plug --once                          # the plug's reading and every event on record
 ```
 
 The 5 V reading and the rails come from the Raspberry Pi 5's power chip. Older models log `5V=n/a`.

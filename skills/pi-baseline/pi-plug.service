@@ -1,0 +1,19 @@
+[Unit]
+Description=Log the smart plug powering this Pi, including what it recorded while the Pi was off
+ConditionPathExists=/etc/pi-baseline/plug.env
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+EnvironmentFile=/etc/pi-baseline/plug.env
+ExecStart=/usr/local/bin/pi-plug
+SyslogIdentifier=pi-plug
+StateDirectory=pi-baseline
+Restart=always
+RestartSec=30
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
