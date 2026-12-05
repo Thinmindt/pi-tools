@@ -53,8 +53,8 @@ sudoedit /etc/pi-baseline/heartbeat.env
 sudo bash pi-tools/skills/pi-baseline/install.sh
 ```
 
-The URL is the heartbeat's only credential, so it never goes on a command line or into a chat with
-Claude: both are kept, in the shell history and the session's transcript.
+The URL is the heartbeat's only credential, so never type it on a command line or paste it into a
+chat with Claude: both are kept, in the shell history and the session's transcript.
 
 ## Checks
 

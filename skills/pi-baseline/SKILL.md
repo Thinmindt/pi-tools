@@ -44,8 +44,8 @@ It installs six things:
 5. **pi-heartbeat.** `pi-heartbeat.timer` fetches a URL once a minute. Point it at a dead man's
    switch such as Healthchecks.io and the service alerts you when the pings stop. The URL is a
    secret, the heartbeat's only credential: it lives in `/etc/pi-baseline/heartbeat.env` (0600,
-   owned by root), never in this repository or on a command line. The timer is enabled only when
-   that file exists.
+   owned by root), never in this repository, and is never typed on a command line. The timer is
+   enabled only when that file exists.
 6. **pi-plug.** For a Pi powered through a Shelly Gen2 or later smart plug. The Pi cannot log
    while it is off, so the plug does it:
    - `--setup` installs a script named `pi-power` on the plug, started on the plug's boot. It
@@ -81,9 +81,13 @@ and then reruns the installer:
     sudo bash <skill directory>/install.sh
 
 The installer takes no URL argument and never prints the file. Each time it runs it sets the file to
-0600, owned by root, so the rerun also tightens a file sudoedit left readable. Claude never asks for
-the URL, never takes it from chat, and never writes the file: whatever passes through a session stays
-in its transcript.
+0600, owned by root, so the rerun also tightens a file sudoedit left readable.
+
+Whatever passes through a session stays in its transcript, so Claude never asks for the URL, never
+takes it from chat, and never writes, reads or prints the file. To see why pings fail, read
+`journalctl -t pi-heartbeat`; if the URL itself may be wrong, the user checks the file with sudoedit.
+If the user pastes the URL into the chat anyway, don't use it: tell them it is now in the transcript
+and should be rotated on the heartbeat service before the new one goes into the file.
 
 To log a Shelly plug, pass its address once; it is kept in `/etc/pi-baseline/plug.env`. Give the
 plug a fixed address (a DHCP reservation) first:

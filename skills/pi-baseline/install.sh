@@ -28,14 +28,21 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --plug-host) plug_host=$2; shift 2 ;;
         --heartbeat-url | --heartbeat-url=*)
-            echo "--heartbeat-url is no longer taken. Run the installer without it, then in your own" \
-                "terminal write the one line HEARTBEAT_URL=<the ping URL> with" \
-                "sudoedit /etc/pi-baseline/heartbeat.env and run the installer again." >&2
+            echo "--heartbeat-url is no longer taken. A URL typed with it is now in your shell history" \
+                "and sudo's log: rotate it on the heartbeat service. Then run the installer without the" \
+                "flag, write the one line HEARTBEAT_URL=<the new ping URL> in your own terminal with" \
+                "sudoedit /etc/pi-baseline/heartbeat.env, and run the installer again." >&2
             exit 1 ;;
         -*) echo "unknown option: ${1%%=*}" >&2; exit 1 ;;
         *) echo "unexpected argument (not shown); the only option is --plug-host HOST" >&2; exit 1 ;;
     esac
 done
+
+# Before any step that can fail, so a file sudoedit left readable is tightened even when the run stops.
+if [ -e "$heartbeat_env" ]; then
+    chown root:root "$heartbeat_env"
+    chmod 600 "$heartbeat_env"
+fi
 
 install -d "$root/etc/systemd/journald.conf.d"
 printf '[Journal]\nStorage=persistent\n' >"$root/etc/systemd/journald.conf.d/80-raspi-config-journal-storage.conf"
@@ -57,10 +64,6 @@ install -m 0644 pi-plug.service "$root/etc/systemd/system/pi-plug.service"
 
 # 0755: the hook runs as the user and reads the version file here; heartbeat.env stays root-only.
 install -d -m 0755 "$root/etc/pi-baseline"
-if [ -e "$heartbeat_env" ]; then
-    chown root:root "$heartbeat_env"
-    chmod 600 "$heartbeat_env"
-fi
 if [ -n "$plug_host" ]; then
     printf 'PLUG_HOST=%s\n' "$plug_host" >"$root/etc/pi-baseline/plug.env"
 fi

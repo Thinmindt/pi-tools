@@ -10,27 +10,45 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 plugin_version=$(python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json"))["version"])')
 
 stub() { mkdir -p "$tmp/bin"; printf '#!/bin/sh\n%s\n' "$2" >"$tmp/bin/$1"; chmod +x "$tmp/bin/$1"; }
-# Runs the installer with what it prints, stdout and stderr, kept in $tmp/out.
-install_sh() { (umask 077; PATH="$tmp/bin:$PATH" PI_BASELINE_ROOT=$root bash skills/pi-baseline/install.sh "$@" >"$tmp/out" 2>&1); }
+# Runs the installer with what it prints, stdout and stderr, kept in $tmp/out, and the stubs' calls
+# in $tmp/calls.
+install_sh() {
+    : >"$tmp/calls"
+    (umask 077; PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls PI_BASELINE_ROOT=$root bash skills/pi-baseline/install.sh "$@" >"$tmp/out" 2>&1)
+}
 printed() { [[ $(<"$tmp/out") == *"$1"* ]]; }
+called() { [[ $(<"$tmp/calls") == *"$1"* ]]; }
 recorded() {
     [ "$(stat -c %a "$root/etc/pi-baseline")" = 755 ] || fail "$1: /etc/pi-baseline is not 0755"
     [ "$(stat -c %a "$root/etc/pi-baseline/version")" = 644 ] || fail "$1: the version file is not 0644"
     [ "$(cat "$root/etc/pi-baseline/version")" = "$plugin_version" ] || fail "$1: the version file does not match plugin.json"
 }
 
-# For install.sh: id says root, chown notes what it was asked, and systemd does nothing, except that
-# the heartbeat's ping fails.
+# NTFS (Git Bash on Windows) keeps no Unix modes, so there the heartbeat file's mode goes unchecked;
+# CI and WSL check it.
+touch "$tmp/probe"
+chmod 600 "$tmp/probe"
+if [ "$(stat -c %a "$tmp/probe")" = 600 ]; then
+    modes_kept=yes
+else
+    modes_kept=no
+    echo "file modes are not kept here: the heartbeat file's mode is not checked" >&2
+fi
+
+# For install.sh: id says root, chown and systemctl note their calls, and systemd does nothing, except
+# that the heartbeat's ping fails.
 stub id 'echo 0'
-stub chown "echo \"\$*\" >$tmp/chown"
+# shellcheck disable=SC2016 # the stub expands $STUB_LOG when it runs
+stub chown 'echo "chown $*" >>"$STUB_LOG"'
 stub journalctl 'exit 0'
-stub systemctl '[ "$*" != "start pi-heartbeat.service" ]'
+# shellcheck disable=SC2016
+stub systemctl 'echo "systemctl $*" >>"$STUB_LOG"; [ "$*" != "start pi-heartbeat.service" ]'
 root=$tmp/root
 mkdir -p "$root/usr/local/bin" "$root/etc/systemd/system"
 url=https://example.invalid/made-up-heartbeat-url
 
 # The installer takes no URL: each way of passing one, and any other unknown argument, exits 1 before
-# anything is written, and none prints the URL. The old flag, either way, points at the file instead.
+# anything is written, and none prints the URL.
 refused() {
     local status=0
     install_sh "${@:2}" || status=$?
@@ -38,20 +56,23 @@ refused() {
     ! printed "$url" || fail "$1: the installer printed the URL"
     [ ! -e "$root/etc/pi-baseline" ] || fail "$1: something was written under /etc/pi-baseline"
 }
+# The old flag, either way, points at the file and says the URL typed with it needs rotating.
+old_flag() { printed "sudoedit /etc/pi-baseline/heartbeat.env" && printed "rotate"; }
 refused "--heartbeat-url URL" --heartbeat-url "$url"
-printed "sudoedit /etc/pi-baseline/heartbeat.env" || fail "--heartbeat-url URL: no pointer to the file"
+old_flag || fail "--heartbeat-url URL: no pointer to the file and to rotating"
 refused "--heartbeat-url=URL" --heartbeat-url="$url"
-printed "sudoedit /etc/pi-baseline/heartbeat.env" || fail "--heartbeat-url=URL: no pointer to the file"
+old_flag || fail "--heartbeat-url=URL: no pointer to the file and to rotating"
 refused "a bare URL" "$url"
 refused "an unknown option with the URL" --heartbeat="$url"
 [ "$(<"$tmp/out")" = "unknown option: --heartbeat" ] || fail "an unknown option: not named up to its =: $(<"$tmp/out")"
 
 # A fresh install with no heartbeat file records the plugin's version, readable by the user, and says
-# how to write the file. It exits 0: the timer, whose ping would fail, is not started.
+# how to write the file. It exits 0 without enabling the timer.
 install_sh
 recorded "without a heartbeat file"
 [[ $(<"$tmp/out") == *"HEARTBEAT_URL="*"sudoedit /etc/pi-baseline/heartbeat.env"*"rerun"* ]] ||
     fail "without a heartbeat file: the steps to write it are not printed"
+! called "systemctl enable --now pi-heartbeat.timer" || fail "without a heartbeat file: the timer was enabled"
 
 # A rerun with --plug-host keeps the plug's address under the same root, and a plug that cannot be set
 # up (here, nothing listens at PLUG_HOST) leaves the version recorded and the installer exiting 0.
@@ -62,15 +83,23 @@ PLUG_HOST=127.0.0.1:9 install_sh --plug-host 192.0.2.10 || fail "with --plug-hos
 recorded "with --plug-host"
 rm "$root/etc/pi-baseline/plug.env"
 
-# A rerun on a Pi from before the version file, with a heartbeat file left loose (0644, as sudoedit may
-# leave a new one): the installer makes it 0600 and root's, prints none of it, and still exits non-zero
-# over the failing ping, as it always has, with the version recorded before that.
-rm "$root/etc/pi-baseline/version"
+# A heartbeat file left loose (0644, as sudoedit may leave a new one) is made 0600 and root's before any
+# step that can fail: here journald's flush fails, and the installer stops there.
 echo "HEARTBEAT_URL=$url" >"$root/etc/pi-baseline/heartbeat.env"
 chmod 644 "$root/etc/pi-baseline/heartbeat.env"
+stub journalctl 'exit 1'
+if install_sh; then fail "with a failing journald: the installer did not fail"; fi
+[ "$modes_kept" = no ] || [ "$(stat -c %a "$root/etc/pi-baseline/heartbeat.env")" = 600 ] ||
+    fail "with a failing journald: the heartbeat file is not 0600"
+called "chown root:root $root/etc/pi-baseline/heartbeat.env" || fail "with a failing journald: the heartbeat file not given to root"
+stub journalctl 'exit 0'
+
+# A rerun on a Pi from before the version file, with a heartbeat file: the installer prints none of it,
+# enables the timer and still exits non-zero over the failing ping, as it always has, with the version
+# recorded before that.
+rm "$root/etc/pi-baseline/version"
 if install_sh; then fail "with a heartbeat file: the failing ping did not fail the installer"; fi
-[ "$(stat -c %a "$root/etc/pi-baseline/heartbeat.env")" = 600 ] || fail "with a heartbeat file: it is not 0600"
-[ "$(cat "$tmp/chown" 2>/dev/null)" = "root:root $root/etc/pi-baseline/heartbeat.env" ] || fail "with a heartbeat file: not given to root"
+called "systemctl enable --now pi-heartbeat.timer" || fail "with a heartbeat file: the timer was not enabled"
 ! printed "$url" || fail "with a heartbeat file: the installer printed the URL"
 recorded "with a heartbeat file"
 
