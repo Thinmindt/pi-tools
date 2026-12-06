@@ -16,7 +16,7 @@ gives every Raspberry Pi the same baseline:
   switched off powers itself back on instead of waiting for someone to notice. A clean shutdown
   disarms it.
 - **pi-heartbeat.** Pings a dead man's switch (Healthchecks.io or similar) once a minute, so you are
-  told when the Pi goes quiet. Enabled only when given a URL.
+  told when the Pi goes quiet. Enabled only once its URL is in a root-only file on the Pi.
 - **pi-plug.** For a Pi powered through a Shelly smart plug: a script on the plug records the
   Pi's power falling or returning, mains sags and the relay switching, and the Pi logs those events
   after it comes back, with one reading a minute. Enabled only when given the plug's address.
@@ -42,8 +42,19 @@ To install without Claude Code:
 
 ```
 git clone https://github.com/Thinmindt/pi-tools
-sudo bash pi-tools/skills/pi-baseline/install.sh [--heartbeat-url https://hc-ping.com/...] [--plug-host ADDRESS]
+sudo bash pi-tools/skills/pi-baseline/install.sh [--plug-host ADDRESS]
 ```
+
+To enable the heartbeat once the installer has run, write its ping URL into the root-only file, as
+the one line `HEARTBEAT_URL=<the ping URL>`, then run the installer again; it sets the file to 0600:
+
+```
+sudoedit /etc/pi-baseline/heartbeat.env
+sudo bash pi-tools/skills/pi-baseline/install.sh
+```
+
+The URL is the heartbeat's only credential, so never type it on a command line or paste it into a
+chat with Claude: both are kept, in the shell history and the session's transcript.
 
 ## Checks
 

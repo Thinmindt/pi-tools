@@ -1,10 +1,14 @@
 #!/bin/bash
 # Installs the Raspberry Pi baseline: a persistent journal, the pi-health and pi-button loggers, the
-# pi-wake alarm, given a URL the pi-heartbeat ping, and given a Shelly plug's address the pi-plug
-# logger. Records the plugin's version once the pieces the SessionStart hook checks are in place, so
-# the hook can tell when the installed baseline is older than the plugin. Safe to re-run.
+# pi-wake alarm, the pi-heartbeat ping once its URL is in /etc/pi-baseline/heartbeat.env, and given a
+# Shelly plug's address the pi-plug logger. Records the plugin's version once the pieces the
+# SessionStart hook checks are in place, so the hook can tell when the installed baseline is older
+# than the plugin. Safe to re-run.
 #
-#   sudo bash install.sh [--heartbeat-url URL] [--plug-host HOST]
+#   sudo bash install.sh [--plug-host HOST]
+#
+# The heartbeat URL is never an argument: on a command line it would stay in the shell history and
+# in any transcript. The owner writes it into heartbeat.env with sudoedit, and nothing here prints it.
 #
 # PI_BASELINE_ROOT puts every file under another root; the tests use it.
 set -euo pipefail
@@ -16,15 +20,29 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-heartbeat_url=""
+heartbeat_env=$root/etc/pi-baseline/heartbeat.env
 plug_host=""
+# A refusal names an option only up to its first "=", and never echoes a bare argument, so a value
+# passed by mistake is not printed.
 while [ $# -gt 0 ]; do
     case "$1" in
-        --heartbeat-url) heartbeat_url=$2; shift 2 ;;
         --plug-host) plug_host=$2; shift 2 ;;
-        *) echo "unknown argument: $1" >&2; exit 1 ;;
+        --heartbeat-url | --heartbeat-url=*)
+            echo "--heartbeat-url is no longer taken. A URL typed with it is now in your shell history" \
+                "and sudo's log: rotate it on the heartbeat service. Then run the installer without the" \
+                "flag, write the one line HEARTBEAT_URL=<the new ping URL> in your own terminal with" \
+                "sudoedit /etc/pi-baseline/heartbeat.env, and run the installer again." >&2
+            exit 1 ;;
+        -*) echo "unknown option: ${1%%=*}" >&2; exit 1 ;;
+        *) echo "unexpected argument (not shown); the only option is --plug-host HOST" >&2; exit 1 ;;
     esac
 done
+
+# Before any step that can fail, so a file sudoedit left readable is tightened even when the run stops.
+if [ -e "$heartbeat_env" ]; then
+    chown root:root "$heartbeat_env"
+    chmod 600 "$heartbeat_env"
+fi
 
 install -d "$root/etc/systemd/journald.conf.d"
 printf '[Journal]\nStorage=persistent\n' >"$root/etc/systemd/journald.conf.d/80-raspi-config-journal-storage.conf"
@@ -46,9 +64,6 @@ install -m 0644 pi-plug.service "$root/etc/systemd/system/pi-plug.service"
 
 # 0755: the hook runs as the user and reads the version file here; heartbeat.env stays root-only.
 install -d -m 0755 "$root/etc/pi-baseline"
-if [ -n "$heartbeat_url" ]; then
-    (umask 077; printf 'HEARTBEAT_URL=%s\n' "$heartbeat_url" >"$root/etc/pi-baseline/heartbeat.env")
-fi
 if [ -n "$plug_host" ]; then
     printf 'PLUG_HOST=%s\n' "$plug_host" >"$root/etc/pi-baseline/plug.env"
 fi
@@ -59,11 +74,13 @@ systemctl restart pi-health.service pi-button.service pi-wake.service
 # Recorded once the five pieces the hook checks are in place, before the heartbeat's ping can fail.
 (umask 022; python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
     ../../.claude-plugin/plugin.json >"$root/etc/pi-baseline/version")
-if [ -e "$root/etc/pi-baseline/heartbeat.env" ]; then
+if [ -e "$heartbeat_env" ]; then
     systemctl enable --now pi-heartbeat.timer
     systemctl start pi-heartbeat.service
 else
-    echo "no heartbeat configured; re-run with --heartbeat-url URL to enable it"
+    echo "no heartbeat configured. To enable it, in your own terminal write the one line"
+    echo "HEARTBEAT_URL=<the ping URL> with: sudoedit /etc/pi-baseline/heartbeat.env"
+    echo "then rerun this installer."
 fi
 if [ -e "$root/etc/pi-baseline/plug.env" ]; then
     "$root/usr/local/bin/pi-plug" --setup || echo "could not set up the plug; fix that and run: pi-plug --setup"
