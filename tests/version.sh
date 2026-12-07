@@ -103,6 +103,17 @@ called "systemctl enable --now pi-heartbeat.timer" || fail "with a heartbeat fil
 ! printed "$url" || fail "with a heartbeat file: the installer printed the URL"
 recorded "with a heartbeat file"
 
+# The installed ping hands curl the URL on stdin, never as an argument, so no process listing shows it,
+# and the installed unit runs that script rather than naming the URL's variable.
+# shellcheck disable=SC2016
+stub curl 'echo "$*" >"$STUB_LOG.argv"; cat >"$STUB_LOG.stdin"'
+PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/curl HEARTBEAT_URL=$url "$root/usr/local/bin/pi-heartbeat" ||
+    fail "the ping: pi-heartbeat failed"
+[ "$(<"$tmp/curl.argv")" = "-fsS -m 10 --retry 2 -o /dev/null -K -" ] || fail "the ping: curl's arguments: $(<"$tmp/curl.argv")"
+[ "$(<"$tmp/curl.stdin")" = "url = \"$url\"" ] || fail "the ping: the URL is not on curl's stdin"
+[[ $(<"$root/etc/systemd/system/pi-heartbeat.service") == *$'\nExecStart=/usr/local/bin/pi-heartbeat\n'* ]] ||
+    fail "the installed unit does not run pi-heartbeat"
+
 # From here on, the stubs say this is a Raspberry Pi with nothing installed.
 stub grep 'exit 0'
 stub systemctl 'exit 1'
