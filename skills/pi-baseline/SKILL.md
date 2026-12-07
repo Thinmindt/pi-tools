@@ -127,7 +127,10 @@ folder inside another repository, gives `unknown` for both, and the version says
   installer stopped there with a non-zero exit. Rerun it once the cause is fixed.
 
 A run that stops before the version is recorded prints no such line: the record still names the old
-version. The session that ran the installer pastes the line verbatim in its note on the run.
+version. After a run, Claude puts the line verbatim in its reply to the user and in any note or report
+it writes about the run. When the user ran the installer in their own terminal, Claude asks them for
+that last line; if they don't have it, Claude says no line was seen. Claude never writes the line
+itself.
 
 ## Reading the logs
 

@@ -136,7 +136,11 @@ PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/curl HEARTBEAT_URL=$url "$root/usr/local/bin
     fail "the installed unit does not run pi-heartbeat"
 
 # Any other step that fails after the version is recorded still ends with the line, and the run still
-# fails: here pi-plug's restart, after a ping that went through.
+# fails: the timer's enable, before the ping, and pi-plug's restart, after a ping that went through.
+# shellcheck disable=SC2016
+stub systemctl '[ "$*" != "enable --now pi-heartbeat.timer" ]'
+if install_sh; then fail "with a failing timer enable: the installer did not fail"; fi
+deployed "with a failing timer enable" unknown unknown incomplete
 # shellcheck disable=SC2016
 stub systemctl '[ "$*" != "restart pi-plug.service" ]'
 if PLUG_HOST=127.0.0.1:9 install_sh --plug-host 192.0.2.10; then fail "with a failing plug restart: the installer did not fail"; fi
@@ -150,10 +154,12 @@ rm "$root/etc/pi-baseline/heartbeat.env" "$root/etc/pi-baseline/plug.env"
 stub systemctl '[ "$*" != "restart pi-health.service pi-button.service pi-wake.service" ]'
 if install_sh; then fail "with a failing restart: the installer did not fail"; fi
 [[ $'\n'$(<"$tmp/out") != *$'\n'repo=* ]] || fail "with a failing restart: a deploy line was printed"
-stub systemctl 'exit 0'
 
 # The commit, read by git run as the plugin root's owner. Each of these runs exits 0; the plain copy
-# above shows git failing outright gives unknown.
+# above shows git failing outright gives unknown. systemctl now prints, as its status does, so the line
+# is shown to come after the status output.
+# shellcheck disable=SC2016
+stub systemctl 'echo "systemctl $*"'
 in_kit() { git -C "$kit" -c core.autocrlf=false -c user.name=test -c user.email=test@example.invalid "$@"; }
 in_kit init -q
 in_kit add -A .
