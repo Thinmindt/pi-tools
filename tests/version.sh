@@ -10,13 +10,16 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 plugin_version=$(python3 -c 'import json; print(json.load(open(".claude-plugin/plugin.json"))["version"])')
 
 stub() { mkdir -p "$tmp/bin"; printf '#!/bin/sh\n%s\n' "$2" >"$tmp/bin/$1"; chmod +x "$tmp/bin/$1"; }
-# Runs the installer with what it prints, stdout and stderr, kept in $tmp/out, and the stubs' calls
-# in $tmp/calls.
+# Runs the installer from a copy of the plugin, never from this checkout, so the commit it reads is the
+# test's own. Its stdout goes to $tmp/out, its stderr to $tmp/err, and the stubs' calls to $tmp/calls.
+kit=$tmp/kit
+mkdir "$kit"
+cp -r .claude-plugin skills "$kit/"
 install_sh() {
     : >"$tmp/calls"
-    (umask 077; PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls PI_BASELINE_ROOT=$root bash skills/pi-baseline/install.sh "$@" >"$tmp/out" 2>&1)
+    (umask 077; PATH="$tmp/bin:$PATH" STUB_LOG=$tmp/calls PI_BASELINE_ROOT=$root bash "$kit/skills/pi-baseline/install.sh" "$@" >"$tmp/out" 2>"$tmp/err")
 }
-printed() { [[ $(<"$tmp/out") == *"$1"* ]]; }
+printed() { [[ $(cat "$tmp/out" "$tmp/err") == *"$1"* ]]; }
 called() { [[ $(<"$tmp/calls") == *"$1"* ]]; }
 recorded() {
     [ "$(stat -c %a "$root/etc/pi-baseline")" = 755 ] || fail "$1: /etc/pi-baseline is not 0755"
@@ -64,7 +67,7 @@ refused "--heartbeat-url=URL" --heartbeat-url="$url"
 old_flag || fail "--heartbeat-url=URL: no pointer to the file and to rotating"
 refused "a bare URL" "$url"
 refused "an unknown option with the URL" --heartbeat="$url"
-[ "$(<"$tmp/out")" = "unknown option: --heartbeat" ] || fail "an unknown option: not named up to its =: $(<"$tmp/out")"
+[ "$(<"$tmp/err")" = "unknown option: --heartbeat" ] || fail "an unknown option: not named up to its =: $(<"$tmp/err")"
 
 # A fresh install with no heartbeat file records the plugin's version, readable by the user, and says
 # how to write the file. It exits 0 without enabling the timer.
