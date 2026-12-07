@@ -97,7 +97,7 @@ plug a fixed address (a DHCP reservation) first:
 On Healthchecks.io set the check's period to 1 minute and its grace time to a few minutes; the alert
 arrives when period plus grace have passed with no ping.
 
-It finishes with `systemctl status`. Check that pi-health, pi-button and pi-wake are `active (running)`,
+Near the end it prints `systemctl status`. Check that pi-health, pi-button and pi-wake are `active (running)`,
 that pi-health shows a `boot:` line followed by one sample line, that pi-button shows
 `watching /dev/input/…`, and that pi-wake shows `arming the RTC wake alarm`. On a model without the
 power button pi-button is `inactive (dead)` instead, and on one without an RTC so is pi-wake.
@@ -107,6 +107,27 @@ from the `plugin.json` beside the copy of the installer that ran. At each sessio
 compares that file with its own `version` and, if they differ, the session-start notice offers to
 rerun the installer. Rerun the copy under the plugin root: a clone's installer records the clone's
 version, and the notice stays. This works only if `version` is bumped with every change to the kit.
+
+From then on, however the run ends, its last line says what it deployed:
+
+    repo=pi-tools commit=<sha|unknown> dirty=<yes|no|unknown> version=<x.y.z> host=<the Pi's name> time=<UTC> result=<result>
+
+`version` is what this run recorded. `commit` is the plugin root's git commit, and `dirty` says whether
+tracked files differ from it, when the plugin root is a git work tree of its own; a plain copy, or a
+folder inside another repository, gives `unknown` for both, and the version says what was installed.
+`result` is one of:
+
+- `installed`: every step ran.
+- `plug-setup-failed`: every step ran except `pi-plug --setup`, and the installer still exits 0. The
+  message above the status says how to retry it.
+- `heartbeat-failed`: the heartbeat's ping failed and the installer stopped there, with a non-zero
+  exit. That is before the plug step, so pi-plug, if configured, was not restarted on the new code.
+  Read `journalctl -t pi-heartbeat`, then rerun the installer.
+- `incomplete`: enabling the heartbeat timer, or enabling or restarting pi-plug, failed and the
+  installer stopped there with a non-zero exit. Rerun it once the cause is fixed.
+
+A run that stops before the version is recorded prints no such line: the record still names the old
+version. The session that ran the installer pastes the line verbatim in its note on the run.
 
 ## Reading the logs
 

@@ -10,6 +10,12 @@
 # The heartbeat URL is never an argument: on a command line it would stay in the shell history and
 # in any transcript. The owner writes it into heartbeat.env with sudoedit, and nothing here prints it.
 #
+# Once the version is recorded, every exit ends with one line saying what this run deployed:
+#
+#   repo=pi-tools commit=<sha|unknown> dirty=<yes|no|unknown> version=<x.y.z> host=<name> time=<UTC> result=<result>
+#
+# result is installed, plug-setup-failed (the run still exits 0), heartbeat-failed or incomplete.
+#
 # PI_BASELINE_ROOT puts every file under another root; the tests use it.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -73,23 +79,60 @@ systemctl daemon-reload
 systemctl enable pi-health.service pi-button.service pi-wake.service
 systemctl restart pi-health.service pi-button.service pi-wake.service
 # Recorded once the five pieces the hook checks are in place, before the heartbeat's ping can fail.
-(umask 022; python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' \
-    ../../.claude-plugin/plugin.json >"$root/etc/pi-baseline/version")
+version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version"])' ../../.claude-plugin/plugin.json)
+(umask 022; echo "$version" >"$root/etc/pi-baseline/version")
+
+# From here the Pi runs this version, so every exit says so, failed or not.
+commit=unknown dirty=unknown result=incomplete
+deploy_line() {
+    echo "repo=pi-tools commit=$commit dirty=$dirty version=$version host=$(uname -n)" \
+        "time=$(date -u +%Y-%m-%dT%H:%M:%SZ) result=$result"
+}
+trap deploy_line EXIT
+
+# git runs as the plugin root's owner, never as root, so git's ownership check never applies and
+# nothing under .git becomes root's. A commit is named only when the plugin root is the top of its own
+# work tree, never for an enclosing repository such as a home folder kept in git.
+plugin_root=$(cd ../.. && pwd -P)
+owner=$(stat -c %U "$plugin_root")
+git_() { runuser -u "$owner" -- git -C "$plugin_root" "$@" 2>/dev/null; }
+# Outside a work tree, or with no commit, the diff fails too, so its status alone decides.
+read_commit() {
+    local head status=0
+    [ -z "$(git_ rev-parse --show-prefix)" ] || return
+    head=$(git_ rev-parse HEAD)
+    git_ diff --quiet HEAD || status=$?
+    case $status in
+        0) dirty=no ;;
+        1) dirty=yes ;;
+        *) return ;;
+    esac
+    commit=$head
+}
+read_commit || true
+
 if [ -e "$heartbeat_env" ]; then
     systemctl enable --now pi-heartbeat.timer
+    result=heartbeat-failed
     systemctl start pi-heartbeat.service
+    result=incomplete
 else
     echo "no heartbeat configured. To enable it, in your own terminal write the one line"
     echo "HEARTBEAT_URL=<the ping URL> with: sudoedit /etc/pi-baseline/heartbeat.env"
     echo "then rerun this installer."
 fi
+finished=installed
 if [ -e "$root/etc/pi-baseline/plug.env" ]; then
-    "$root/usr/local/bin/pi-plug" --setup || echo "could not set up the plug; fix that and run: pi-plug --setup"
+    if ! "$root/usr/local/bin/pi-plug" --setup; then
+        echo "could not set up the plug; fix that and run: pi-plug --setup"
+        finished=plug-setup-failed
+    fi
     systemctl enable pi-plug.service
     systemctl restart pi-plug.service
 else
     echo "no plug configured; re-run with --plug-host HOST to log a Shelly plug powering this Pi"
 fi
+result=$finished
 
 systemctl --no-pager --lines=3 status pi-health.service pi-button.service pi-wake.service pi-heartbeat.timer \
     pi-plug.service || true
