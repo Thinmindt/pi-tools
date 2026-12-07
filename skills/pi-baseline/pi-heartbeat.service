@@ -5,6 +5,6 @@ ConditionPathExists=/etc/pi-baseline/heartbeat.env
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/pi-baseline/heartbeat.env
-ExecStart=/usr/bin/curl -fsS -m 10 --retry 2 -o /dev/null ${HEARTBEAT_URL}
+ExecStart=/usr/local/bin/pi-heartbeat
 SyslogIdentifier=pi-heartbeat
 DynamicUser=yes
