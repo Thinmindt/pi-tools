@@ -169,6 +169,13 @@ install_sh || fail "a fresh repo: the installer failed"
 deployed "a fresh repo" "$sha" no installed
 called "runuser -u $(stat -c %U "$kit") -- git" || fail "a fresh repo: git did not run as the plugin root's owner"
 
+# runuser failing on its own, as for an owner with no name, exits 1 like a dirty diff: still unknown.
+stub runuser 'exit 1'
+install_sh || fail "runuser failing: the installer failed"
+deployed "runuser failing" unknown unknown installed
+# shellcheck disable=SC2016
+stub runuser 'echo "runuser $*" >>"$STUB_LOG"; shift 3; exec "$@"'
+
 echo "# edited" >>"$kit/skills/pi-baseline/pi-wake.sh"
 install_sh || fail "a tracked file edited: the installer failed"
 deployed "a tracked file edited" "$sha" yes installed
