@@ -173,6 +173,12 @@ called "runuser -u $(stat -c %U "$kit") -- git" || fail "a fresh repo: git did n
 stub runuser 'exit 1'
 install_sh || fail "runuser failing: the installer failed"
 deployed "runuser failing" unknown unknown installed
+
+# A diff that fails after HEAD was read names no commit either.
+# shellcheck disable=SC2016
+stub runuser 'shift 3; case "$*" in *" diff "*) exit 128 ;; esac; exec "$@"'
+install_sh || fail "the diff failing: the installer failed"
+deployed "the diff failing" unknown unknown installed
 # shellcheck disable=SC2016
 stub runuser 'echo "runuser $*" >>"$STUB_LOG"; shift 3; exec "$@"'
 

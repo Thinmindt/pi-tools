@@ -96,8 +96,9 @@ trap deploy_line EXIT
 plugin_root=$(cd ../.. && pwd -P)
 owner=$(stat -c %U "$plugin_root")
 git_() { runuser -u "$owner" -- git -C "$plugin_root" "$@" 2>/dev/null; }
-# Outside a work tree, or with no commit, the diff fails too, so its status decides. runuser failing on
-# its own (an owner with no name) exits 1 like a dirty diff, so rev-parse HEAD's failure stops it first.
+# Outside a work tree, with no commit, or when runuser itself fails (an owner with no name, which exits 1
+# like a dirty diff), rev-parse HEAD fails and names nothing. In a repo with a commit, the diff's 0 or 1
+# sets dirty, and any other status names nothing.
 read_commit() {
     local head status=0
     [ -z "$(git_ rev-parse --show-prefix)" ] || return
