@@ -9,6 +9,7 @@ ruff=(uvx ruff@0.14.0)
 files() { git ls-files -z --cached --others --exclude-standard "$@"; }
 
 bash scripts/check_private.sh
+bash scripts/check_secrets.sh
 files '*.json' | xargs -0 -n1 python3 -m json.tool >/dev/null
 files '*.sh' | xargs -0 "${shellcheck[@]}"
 "${ruff[@]}" check .
